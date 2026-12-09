@@ -7,7 +7,7 @@
 - **Student 2:** รพีพิชชา วราสินกุลภัทร์ (`67070501036`) — GitHub: [`@yuminnini`](https://github.com/yuminnini)
 - **Assigned Theme:** Theme 6 — Course Project Management System
 - **Live Cloud Run URL:** `https://sprintduo-hbiakb2znq-as.a.run.app` (GCP `cpe334-team23`, `asia-southeast1`)
-- **Current Release Candidate:** `v2.1.0-rc1` (Deliverable 2 — Sprint 1 `v1.0.0` + Lab 7 `v1.1.0` + Sprint 2 `v2.0.0` Complete + Sprint 3 `F-04a` Team Progress Board Implemented & Tested; `F-04b` Supervisor Summary Report Planned for Final Delivery `v3.0.0`)
+- **Target Release Version:** `v3.0.0` (Final Project Delivery — Sprints 1, 2 & 3 Complete: `F-01`–`F-04b` Implemented & Verified)
 
 ---
 
@@ -27,7 +27,7 @@
 
 ## 2. Technology Stack
 
-- **Frontend (`client/`):** React 18 + TypeScript + Vite + Bootstrap 5 (`App.tsx`, `TeamProgressBoard.tsx`, `MilestoneEditForm.tsx`, `SubmissionHistoryList.tsx`)
+- **Frontend (`client/`):** React 18 + TypeScript + Vite + Bootstrap 5 (`App.tsx`, `TeamProgressBoard.tsx`, `SupervisorSummaryReport.tsx`, `MilestoneEditForm.tsx`, `SubmissionHistoryList.tsx`)
 - **Backend (`server/`):** Node.js 24 + Express 4 + TypeScript + Argon2id + Server-Side SHA-256 `HttpOnly` Cookie Sessions
 - **Database (`server/prisma/`):** PostgreSQL 16 + Prisma ORM (3 additive migrations)
 - **Delivery & Testing:** Multi-stage Docker + GitHub Actions (`CI & Docker Build` + keyless OIDC `Deploy demo` to Google Cloud Run & Cloud SQL); Vitest + Supertest (Unit & API/DB PG 16 Integration) + React Testing Library (Client UI).
@@ -89,10 +89,10 @@ npm run build
 
 # Run Automated Test Suites
 npm run test:server   # Vitest + Supertest (Unit, Mocked API, and PG 16 Integration)
-npm run test:client   # Vitest + React Testing Library (10 UI tests)
+npm run test:client   # Vitest + React Testing Library (13 UI tests)
 
 # Build Unified Production Container Locally
-docker build --build-arg VITE_COMMIT_SHA=local --build-arg VITE_APP_VERSION=v2.1.0-rc1 -t sprintduo:local .
+docker build --build-arg VITE_COMMIT_SHA=local --build-arg VITE_APP_VERSION=v3.0.0 -t sprintduo:local .
 ```
 
 Production deployments to Google Cloud Run run automatically via `.github/workflows/deploy.yml` on every reviewed merge to `main` (runs `CI & Docker Build`, builds/pushes the SHA-tagged image, executes `sprintduo-migrate` on Cloud SQL `sprintduo-pg`, rolls out Cloud Run `sprintduo`, and executes `deploy/smoke_test.py`).

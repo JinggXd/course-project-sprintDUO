@@ -991,10 +991,16 @@ describe("SprintDUO Client UI — TEST-03 & TEST-04 Student Submission & Persist
       expect(anchorClickSpy).toHaveBeenCalledTimes(1);
       expect(capturedBlob).not.toBeNull();
 
-      const csvText =
-        typeof (capturedBlob as any).text === "function"
-          ? await (capturedBlob as any).text()
-          : await new Response(capturedBlob).text();
+      const csvText = await new Promise<string>((resolve, reject) => {
+        if (typeof (capturedBlob as any).text === "function") {
+          (capturedBlob as any).text().then(resolve, reject);
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? ""));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(capturedBlob!);
+      });
       expect(csvText).toContain(
         "Team Code,Team Name,Project Title,Members,Total Milestones,Approved,Submitted,Changes Requested,Not Started,Locked,Late Submissions,Completion %",
       );

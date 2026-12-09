@@ -8,9 +8,63 @@ import {
   validateMilestoneUpdateInput,
   validateFeedbackInput,
 } from "../utils/validation.js";
-import { computeTeamProgress } from "../utils/progress.js";
+import { computeTeamProgress, computeSupervisorSummary } from "../utils/progress.js";
 
 export const supervisorRouter = Router();
+
+// ---------------------------------------------------------------------------
+// GET /api/supervisor/summary (Sprint 3 F-04b: Supervisor Course Summary, BR-01 & BR-02)
+// ---------------------------------------------------------------------------
+supervisorRouter.get(
+  "/supervisor/summary",
+  requireAuth,
+  requireRole("SUPERVISOR"),
+  async (req: Request, res: Response): Promise<void> => {
+    const prisma = getPrisma();
+    const userId = req.user!.id;
+
+    try {
+      const teams = await prisma.team.findMany({
+        where: { supervisorId: userId },
+        orderBy: { code: "asc" },
+        include: {
+          members: { select: { id: true } },
+          milestones: {
+            orderBy: [{ dueDate: "asc" }, { id: "asc" }],
+            include: {
+              submissions: {
+                select: {
+                  id: true,
+                  status: true,
+                  isLate: true,
+                  revisionNumber: true,
+                },
+                orderBy: [{ revisionNumber: "desc" }, { id: "desc" }],
+              },
+            },
+          },
+        },
+      });
+
+      const summary = computeSupervisorSummary(teams as any);
+
+      res.status(200).json({
+        supervisor: {
+          id: req.user!.id,
+          name: req.user!.name,
+          email: req.user!.email,
+        },
+        overall: summary.overall,
+        teams: summary.teams,
+      });
+    } catch {
+      res.status(500).json({
+        error: "INTERNAL_ERROR",
+        message: "Failed to load supervisor summary report",
+      });
+    }
+  },
+);
 
 // ---------------------------------------------------------------------------
 // GET /api/teams (accessible to both STUDENT and SUPERVISOR according to BR-01)
