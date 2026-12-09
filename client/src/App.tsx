@@ -3,6 +3,7 @@ import {
   LATE_GRACE_WINDOW_MS,
   type Milestone,
   type MilestoneStatusFilter,
+  type SupervisorSummaryResponse,
   type Team,
   type TeamProgressResponse,
   type User,
@@ -10,8 +11,9 @@ import {
 import { MilestoneEditForm } from "./components/MilestoneEditForm";
 import { SubmissionHistoryList } from "./components/SubmissionHistoryList";
 import { TeamProgressBoard } from "./components/TeamProgressBoard";
+import { SupervisorSummaryReport } from "./components/SupervisorSummaryReport";
 
-const APP_VERSION = import.meta.env.VITE_APP_VERSION || "v2.1.0-rc1";
+const APP_VERSION = import.meta.env.VITE_APP_VERSION || "v3.0.0";
 const COMMIT_SHA = import.meta.env.VITE_COMMIT_SHA || "local";
 
 const FILTER_OPTIONS: { value: MilestoneStatusFilter; label: string }[] = [
@@ -47,6 +49,12 @@ export function App() {
 
   // Inline Edit Milestone (Supervisor — Sprint 2 F-03a)
   const [editingMilestoneId, setEditingMilestoneId] = useState<number | null>(null);
+
+  // Course Summary Report (Supervisor — Sprint 3 F-04b)
+  const [supervisorView, setSupervisorView] = useState<"workspace" | "summary">("workspace");
+  const [supervisorSummary, setSupervisorSummary] = useState<SupervisorSummaryResponse | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
 
   // Submit Milestone Work / Revision form (Student — F-02 & Sprint 2 F-03b)
   const [subTitle, setSubTitle] = useState<{ [msId: number]: string }>({});
@@ -94,6 +102,10 @@ export function App() {
     setSubUrl({});
     setFeedbackComment({});
     setFeedbackStatus({});
+    setSupervisorView("workspace");
+    setSupervisorSummary(null);
+    setSummaryLoading(false);
+    setSummaryError(null);
   }
 
   async function handleLogin(e: React.FormEvent) {
@@ -133,6 +145,28 @@ export function App() {
       setSelectedTeam(null);
       setMilestones([]);
       setTeamProgress(null);
+      setSupervisorView("workspace");
+      setSupervisorSummary(null);
+      setSummaryLoading(false);
+      setSummaryError(null);
+    }
+  }
+
+  async function loadSupervisorSummary() {
+    setSummaryLoading(true);
+    setSummaryError(null);
+    try {
+      const res = await fetch("/api/supervisor/summary");
+      const data = await res.json();
+      if (!res.ok) {
+        setSummaryError(data.message || "Failed to load Course Summary Report");
+        return;
+      }
+      setSupervisorSummary(data);
+    } catch {
+      setSummaryError("Network error while loading Course Summary Report");
+    } finally {
+      setSummaryLoading(false);
     }
   }
 
@@ -430,8 +464,46 @@ export function App() {
           </div>
         )}
 
-        {/* Team Selector & Header */}
-        <div className="card shadow-sm mb-4 border-0">
+        {/* Supervisor-Only View Switcher (Sprint 3 F-04b) */}
+        {currentUser.role === "SUPERVISOR" && (
+          <div className="d-flex gap-2 mb-3 flex-wrap" data-testid="supervisor-view-tabs">
+            <button
+              type="button"
+              data-testid="tab-team-workspace"
+              onClick={() => setSupervisorView("workspace")}
+              className={`btn btn-sm ${
+                supervisorView === "workspace" ? "btn-dark" : "btn-outline-dark"
+              }`}
+            >
+              Team Workspace
+            </button>
+            <button
+              type="button"
+              data-testid="tab-course-summary"
+              onClick={() => {
+                setSupervisorView("summary");
+                loadSupervisorSummary();
+              }}
+              className={`btn btn-sm ${
+                supervisorView === "summary" ? "btn-dark" : "btn-outline-dark"
+              }`}
+            >
+              Course Summary Report
+            </button>
+          </div>
+        )}
+
+        {currentUser.role === "SUPERVISOR" && supervisorView === "summary" ? (
+          <SupervisorSummaryReport
+            summary={supervisorSummary}
+            loading={summaryLoading}
+            error={summaryError}
+            onRefresh={loadSupervisorSummary}
+          />
+        ) : (
+          <>
+            {/* Team Selector & Header */}
+            <div className="card shadow-sm mb-4 border-0">
           <div className="card-body">
             <h4 className="card-title fw-bold">
               {currentUser.role === "SUPERVISOR" ? "Supervised Teams" : "My Project Team"}
@@ -751,6 +823,8 @@ export function App() {
               );
             })}
           </div>
+        )}
+          </>
         )}
       </div>
     </div>

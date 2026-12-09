@@ -2,7 +2,7 @@
 
 - **Project Name:** SprintDUO — Course Project Management System (Theme 6)
 - **Team Members:** `67070501084` (`JinggXd`) & `67070501036` (`yuminnini`)
-- **Version:** `2.1.0-rc1` (Deliverable 2 Integrated Release Candidate — Updated 27 Nov 2026)
+- **Version:** `3.0.0` (Final Delivery Release — Updated 9 Dec 2026)
 
 ---
 
@@ -14,13 +14,14 @@
   - `components/MilestoneEditForm.tsx`: Supervisor inline Edit/Extend/Lock milestone panel (`F-03a`).
   - `components/SubmissionHistoryList.tsx`: Chronological revision cards (`Rev #N`, parent lineage, `LATE` badge, preserved feedback threads, supervisor evaluation form — `F-03b`).
   - `components/TeamProgressBoard.tsx`: Visual 4-column Progress Board with completion bar and KPI chips (`F-04a`).
+  - `components/SupervisorSummaryReport.tsx`: Supervisor-only Course Summary Report view with overall KPI cards, sortable multi-team breakdown table, and sanitized RFC-4180 CSV export (`F-04b`).
   - `types.ts`: Shared frontend domain types.
 - **API / Application Layer (`server/src/`):** Express 4 + TypeScript (`64 KB` JSON limit `413`, strict canonical INT4 ID validation `404`):
   - `middleware/sessionAuth.ts`: SHA-256 session cookie hydration (`requireAuth` `401`, `requireRole` `403`).
   - `routes/auth.ts`: Login, `/me`, Logout (`F-01`).
-  - `routes/supervisor.ts`: Scoped teams, filterable milestones (`?status=...`), milestone creation, milestone edit/lock (`PATCH /api/milestones/:id`), atomic feedback transaction, and Team Progress Board (`GET /api/teams/:teamId/progress`).
+  - `routes/supervisor.ts`: Scoped teams, filterable milestones (`?status=...`), milestone creation, milestone edit/lock (`PATCH /api/milestones/:id`), atomic feedback transaction, Team Progress Board (`GET /api/teams/:teamId/progress`), and Supervisor Course-Wide Summary (`GET /api/supervisor/summary` — `F-04b`).
   - `routes/student.ts`: Student submission & `BR-04` resubmission lifecycle (`400 MILESTONE_LOCKED`, `400 DEADLINE_PASSED`, `409` conflict guards), revision history (`GET /api/milestones/:id/submissions`), and persisted submission detail (`GET /api/submissions/:id`).
-  - `utils/validation.ts` & `utils/progress.ts`: Pure unit-testable validators (`BR-03 v1.1.0`, partial milestone edits, status filters) and deterministic progress aggregation (`computeTeamProgress`).
+  - `utils/validation.ts` & `utils/progress.ts`: Pure unit-testable validators (`BR-03 v1.1.0`, partial milestone edits, status filters) and deterministic progress/course summary aggregators (`computeTeamProgress`, `computeSupervisorSummary`).
 - **Database Layer (`server/prisma/`):** PostgreSQL 16 + Prisma ORM with additive non-breaking migrations (`20261106113412_init`, `20261125150000_add_submission_is_late`, `20261126160000_sprint2_milestone_lock_and_revisions`).
 
 ```mermaid
@@ -118,7 +119,7 @@ erDiagram
 
 ### 2.1 Screens and Shared UI States
 1. **Login View:** Email/password form, error banner (`role="alert"`), and live build version/commit banner (`TD-01`).
-2. **Main Dashboard:** Team selector & details, **Team Progress Board (`F-04a`)** with completion bar & 4 status columns, Supervisor **"Create Milestone"** form, **Status Filter bar** (`All`, `Not Started`, `Submitted`, `Changes Requested`, `Approved`, `Locked`), Milestone cards with `OPEN`/`GRACE PERIOD (24H)`/`PAST DUE`/`LOCKED` badges, Supervisor inline **"Edit / Lock"** panel (`F-03a`), Student adaptive **"Submit Work / Submit Revision (Rev #N)"** form or explicit closed/locked/approved notices (`#33`), and chronological **Submission Revision History** (`Rev #N` + `LATE` + Feedbacks — `F-03b`).
+2. **Main Dashboard:** Team selector & details, Supervisor-only view toggle (**`Team Workspace` / `Course Summary Report`**, **`F-04b`**), **Team Progress Board (`F-04a`)** with completion bar & 4 status columns, Supervisor **"Create Milestone"** form, **Status Filter bar** (`All`, `Not Started`, `Submitted`, `Changes Requested`, `Approved`, `Locked`), Milestone cards with `OPEN`/`GRACE PERIOD (24H)`/`PAST DUE`/`LOCKED` badges, Supervisor inline **"Edit / Lock"** panel (`F-03a`), Student adaptive **"Submit Work / Submit Revision (Rev #N)"** form or explicit closed/locked/approved notices (`#33`), **Course Summary Report** KPI cards + sortable team table + sanitized CSV export (`F-04b`), and chronological **Submission Revision History** (`Rev #N` + `LATE` + Feedbacks — `F-03b`).
 3. **Transient State Isolation (`DEF-SD-02`, `DEF-SD-05`):** `Log Out` and `Sign In` reset all alerts, filter state, editing state, unsent form drafts, and progress board data cleanly.
 
 ### 2.2 API Conventions
@@ -140,7 +141,7 @@ All permissions are enforced server-side in Express middleware and route handler
 | `GET /api/submissions/:id` | `F-02` | `401` | **Allow (`200`)** | **Deny (`403`)** | **Allow (`200`)** | **Deny (`403`)** |
 | `POST /api/submissions/:id/feedback` | `F-01` | `401` | **Deny (`403`)** | **Deny (`403`)** | **Allow (`201`)** | **Deny (`403`)** |
 | `GET /api/teams/:teamId/progress` | `F-04a` | `401` | **Allow (`200`)** | **Deny (`403`)** | **Allow (`200`)** | **Deny (`403`)** |
-| `GET /api/supervisor/summary` *(Planned `v3.0.0`)* | `F-04b` | `401` | **Deny (`403`)** | **Deny (`403`)** | **Allow (`200`, own teams)** | Excluded |
+| `GET /api/supervisor/summary` | `F-04b` | `401` | **Deny (`403`)** | **Deny (`403`)** | **Allow (`200`, own teams)** | Excluded |
 
 ### 2.4 Credential and Session Handling
 - **Password Hashing:** Argon2id (`memoryCost: 19456 KiB`, `timeCost: 2`).
@@ -162,3 +163,4 @@ All permissions are enforced server-side in Express middleware and route handler
 | `1.0.0` | 2026-11-04 | `JinggXd`, `yuminnini` | Initial System-Level SDS baseline for Sprint 1 (`v1.0.0`). |
 | `1.1.0` | 2026-11-25 | `JinggXd` (reviewed by `yuminnini`) | Lab 7 Issue `#36`: Added `Submission.isLate` (`BOOLEAN NOT NULL DEFAULT false`) and 24-hour grace UI states. |
 | `2.1.0-rc1` | 2026-11-27 | `JinggXd` (reviewed by `yuminnini`) | Deliverable 2 update: added Sprint 2 ERD fields (`Milestone.isLocked`, `Submission.revisionNumber`, `Submission.parentSubmissionId`), additive migration `20261126160000_sprint2_milestone_lock_and_revisions`, modular frontend components (`MilestoneEditForm`, `SubmissionHistoryList`, `TeamProgressBoard`), `VITE_COMMIT_SHA` build args, and updated Permission Matrix (`F-03a`, `F-03b`, `F-04a`, planned `F-04b`). |
+| `3.0.0` | 2026-12-09 | `JinggXd`, `yuminnini` | Final Delivery (`v3.0.0`): implemented `F-04b` (`GET /api/supervisor/summary`, `computeSupervisorSummary`, `SupervisorSummaryReport.tsx` with sanitized CSV export & `DEF-SD-05` logout reset) with zero schema migration; activated Permission Matrix row 10 (`F-04b`). |
