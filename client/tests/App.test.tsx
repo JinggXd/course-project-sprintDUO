@@ -872,4 +872,294 @@ describe("SprintDUO Client UI — TEST-03 & TEST-04 Student Submission & Persist
       );
     });
   });
+
+  it("TEST-15a (Sprint 3 F-04b): renders Supervisor Course Summary Report KPIs, scoped team table, and exports sanitized CSV", async () => {
+    const mockSupervisor = {
+      id: 1,
+      name: "Dr. Kittipong (Advisor 1)",
+      email: "sup.advisor1@sprintduo.edu",
+      role: "SUPERVISOR" as const,
+    };
+
+    const summaryPayload = {
+      supervisor: { id: 1, name: mockSupervisor.name, email: mockSupervisor.email },
+      overall: {
+        supervisedTeamCount: 2,
+        totalMilestones: 6,
+        approvedMilestones: 2,
+        pendingReviewCount: 2,
+        changesRequestedCount: 1,
+        notStartedCount: 1,
+        lateSubmissionCount: 3,
+        overallCompletionPercent: 33,
+      },
+      teams: [
+        {
+          teamId: 1,
+          code: "TEAM-ALPHA",
+          name: "Team Alpha (SprintDUO)",
+          projectTitle: "Course Project Milestone & Supervision Tracker",
+          memberCount: 2,
+          totalMilestones: 4,
+          approvedCount: 1,
+          submittedCount: 1,
+          changesRequestedCount: 1,
+          notStartedCount: 1,
+          lockedCount: 1,
+          lateSubmissionCount: 2,
+          completionPercent: 25,
+        },
+        {
+          teamId: 3,
+          code: "TEAM-GAMMA",
+          name: "Team Gamma",
+          projectTitle: "Campus Smart Shuttle Tracker",
+          memberCount: 2,
+          totalMilestones: 2,
+          approvedCount: 1,
+          submittedCount: 1,
+          changesRequestedCount: 0,
+          notStartedCount: 0,
+          lockedCount: 0,
+          lateSubmissionCount: 1,
+          completionPercent: 50,
+        },
+      ],
+    };
+
+    let capturedBlob: Blob | null = null;
+    const origCreateObjectURL = URL.createObjectURL;
+    const origRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      capturedBlob = blob;
+      return "blob:sprintduo-summary-test";
+    });
+    URL.revokeObjectURL = vi.fn();
+    const anchorClickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/auth/me") {
+        return { ok: true, status: 200, json: async () => ({ user: mockSupervisor }) } as Response;
+      }
+      if (url === "/api/teams") {
+        return { ok: true, status: 200, json: async () => ({ teams: [mockTeam] }) } as Response;
+      }
+      if (url.startsWith("/api/teams/1/milestones")) {
+        return { ok: true, status: 200, json: async () => ({ team: mockTeam, milestones: [] }) } as Response;
+      }
+      if (url === "/api/teams/1/progress") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            team: { id: 1, code: "TEAM-ALPHA", name: mockTeam.name, projectTitle: mockTeam.projectTitle },
+            summary: {
+              totalMilestones: 0,
+              totalSubmissions: 0,
+              lockedCount: 0,
+              lateSubmissionCount: 0,
+              completionPercent: 0,
+              counts: { NOT_STARTED: 0, SUBMITTED: 0, CHANGES_REQUESTED: 0, APPROVED: 0 },
+            },
+            columns: { NOT_STARTED: [], SUBMITTED: [], CHANGES_REQUESTED: [], APPROVED: [] },
+          }),
+        } as Response;
+      }
+      if (url === "/api/supervisor/summary") {
+        return { ok: true, status: 200, json: async () => summaryPayload } as Response;
+      }
+      return { ok: false, status: 404, json: async () => ({}) } as Response;
+    }) as any;
+
+    try {
+      const user = userEvent.setup();
+      render(<App />);
+
+      const summaryTab = await screen.findByTestId("tab-course-summary");
+      await user.click(summaryTab);
+
+      expect(await screen.findByTestId("supervisor-summary-report")).toBeInTheDocument();
+      expect(screen.getByTestId("summary-kpi-teams")).toHaveTextContent("2");
+      expect(screen.getByTestId("summary-kpi-completion")).toHaveTextContent("33%");
+
+      const table = screen.getByTestId("supervisor-summary-table");
+      expect(table).toHaveTextContent("TEAM-ALPHA");
+      expect(table).toHaveTextContent("TEAM-GAMMA");
+
+      await user.click(screen.getByTestId("export-summary-csv-btn"));
+      expect(anchorClickSpy).toHaveBeenCalledTimes(1);
+      expect(capturedBlob).not.toBeNull();
+
+      const csvText =
+        typeof (capturedBlob as any).text === "function"
+          ? await (capturedBlob as any).text()
+          : await new Response(capturedBlob).text();
+      expect(csvText).toContain(
+        "Team Code,Team Name,Project Title,Members,Total Milestones,Approved,Submitted,Changes Requested,Not Started,Locked,Late Submissions,Completion %",
+      );
+      expect(csvText).toContain("TEAM-ALPHA");
+      expect(csvText).toContain("TEAM-GAMMA");
+      expect(csvText).not.toContain("@sprintduo.edu");
+      expect(csvText).not.toContain("Password");
+    } finally {
+      URL.createObjectURL = origCreateObjectURL;
+      URL.revokeObjectURL = origRevokeObjectURL;
+    }
+  });
+
+  it("TEST-15b (Sprint 3 F-04b): sorts summary table by completion % and clears summary state on Log Out (DEF-SD-05)", async () => {
+    const mockSupervisor = {
+      id: 1,
+      name: "Dr. Kittipong (Advisor 1)",
+      email: "sup.advisor1@sprintduo.edu",
+      role: "SUPERVISOR" as const,
+    };
+
+    const summaryPayload = {
+      supervisor: { id: 1, name: mockSupervisor.name, email: mockSupervisor.email },
+      overall: {
+        supervisedTeamCount: 2,
+        totalMilestones: 6,
+        approvedMilestones: 2,
+        pendingReviewCount: 2,
+        changesRequestedCount: 1,
+        notStartedCount: 1,
+        lateSubmissionCount: 3,
+        overallCompletionPercent: 33,
+      },
+      teams: [
+        {
+          teamId: 1,
+          code: "TEAM-ALPHA",
+          name: "Team Alpha (SprintDUO)",
+          projectTitle: "Course Project Milestone & Supervision Tracker",
+          memberCount: 2,
+          totalMilestones: 4,
+          approvedCount: 1,
+          submittedCount: 1,
+          changesRequestedCount: 1,
+          notStartedCount: 1,
+          lockedCount: 1,
+          lateSubmissionCount: 2,
+          completionPercent: 25,
+        },
+        {
+          teamId: 3,
+          code: "TEAM-GAMMA",
+          name: "Team Gamma",
+          projectTitle: "Campus Smart Shuttle Tracker",
+          memberCount: 2,
+          totalMilestones: 2,
+          approvedCount: 1,
+          submittedCount: 1,
+          changesRequestedCount: 0,
+          notStartedCount: 0,
+          lockedCount: 0,
+          lateSubmissionCount: 1,
+          completionPercent: 50,
+        },
+      ],
+    };
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/auth/me") {
+        return { ok: true, status: 200, json: async () => ({ user: mockSupervisor }) } as Response;
+      }
+      if (url === "/api/auth/logout") {
+        return { ok: true, status: 204, json: async () => ({}) } as Response;
+      }
+      if (url === "/api/teams") {
+        return { ok: true, status: 200, json: async () => ({ teams: [mockTeam] }) } as Response;
+      }
+      if (url.startsWith("/api/teams/1/milestones")) {
+        return { ok: true, status: 200, json: async () => ({ team: mockTeam, milestones: [] }) } as Response;
+      }
+      if (url === "/api/teams/1/progress") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            team: { id: 1, code: "TEAM-ALPHA", name: mockTeam.name, projectTitle: mockTeam.projectTitle },
+            summary: {
+              totalMilestones: 0,
+              totalSubmissions: 0,
+              lockedCount: 0,
+              lateSubmissionCount: 0,
+              completionPercent: 0,
+              counts: { NOT_STARTED: 0, SUBMITTED: 0, CHANGES_REQUESTED: 0, APPROVED: 0 },
+            },
+            columns: { NOT_STARTED: [], SUBMITTED: [], CHANGES_REQUESTED: [], APPROVED: [] },
+          }),
+        } as Response;
+      }
+      if (url === "/api/supervisor/summary") {
+        return { ok: true, status: 200, json: async () => summaryPayload } as Response;
+      }
+      return { ok: false, status: 404, json: async () => ({}) } as Response;
+    }) as any;
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(await screen.findByTestId("tab-course-summary"));
+    await screen.findByTestId("supervisor-summary-table");
+
+    await user.click(screen.getByTestId("sort-summary-completion"));
+    const rowsAfterSort = screen
+      .getByTestId("supervisor-summary-table")
+      .querySelectorAll("tbody tr");
+    expect(rowsAfterSort[0]).toHaveTextContent("TEAM-GAMMA");
+    expect(rowsAfterSort[1]).toHaveTextContent("TEAM-ALPHA");
+
+    await user.click(screen.getByTestId("logout-btn"));
+    expect(await screen.findByTestId("login-form")).toBeInTheDocument();
+    expect(screen.queryByTestId("supervisor-summary-report")).not.toBeInTheDocument();
+  });
+
+  it("TEST-16-ui (Sprint 3 F-04b): hides Course Summary Report tab for STUDENT role and never fetches /api/supervisor/summary", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/auth/me") {
+        return { ok: true, status: 200, json: async () => ({ user: mockStudent }) } as Response;
+      }
+      if (url === "/api/teams") {
+        return { ok: true, status: 200, json: async () => ({ teams: [mockTeam] }) } as Response;
+      }
+      if (url.startsWith("/api/teams/1/milestones")) {
+        return { ok: true, status: 200, json: async () => ({ team: mockTeam, milestones: [] }) } as Response;
+      }
+      if (url === "/api/teams/1/progress") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            team: { id: 1, code: "TEAM-ALPHA", name: mockTeam.name, projectTitle: mockTeam.projectTitle },
+            summary: {
+              totalMilestones: 0,
+              totalSubmissions: 0,
+              lockedCount: 0,
+              lateSubmissionCount: 0,
+              completionPercent: 0,
+              counts: { NOT_STARTED: 0, SUBMITTED: 0, CHANGES_REQUESTED: 0, APPROVED: 0 },
+            },
+            columns: { NOT_STARTED: [], SUBMITTED: [], CHANGES_REQUESTED: [], APPROVED: [] },
+          }),
+        } as Response;
+      }
+      return { ok: false, status: 404, json: async () => ({}) } as Response;
+    });
+    globalThis.fetch = fetchMock as any;
+
+    render(<App />);
+
+    expect(await screen.findByTestId("team-progress-board")).toBeInTheDocument();
+    expect(screen.queryByTestId("tab-course-summary")).not.toBeInTheDocument();
+
+    const fetchedUrls = fetchMock.mock.calls.map(([arg]) =>
+      typeof arg === "string" ? arg : arg.toString(),
+    );
+    expect(fetchedUrls).not.toContain("/api/supervisor/summary");
+  });
 });
